@@ -62,9 +62,9 @@ test('default closed; malformed requests and unknown routes denied',async t=>{
 
 test('malformed and oversized requests, wrong password, loopback restrictions',async t=>{
   const h=await harness(t);const url=h.base+prefix+'authorize';const q={client_id:'orca-desktop',response_type:'code',redirect_uri:'https://attacker.example/auth/callback',scope:'openid',nonce:random(),state:random(),code_challenge:random(),code_challenge_method:'S256',local_profile_id:'test'};
-  assert.equal((await fetch(url+'?'+new URLSearchParams(q))).status,400);q.redirect_uri='http://127.0.0.1:54321/auth/callback';assert.equal((await fetch(url+'?'+new URLSearchParams(q))).status,200);
+  assert.equal((await fetch(url+'?'+new URLSearchParams(q))).status,400);q.redirect_uri='http://127.0.0.1:54321/auth/callback';const page=await fetch(url+'?'+new URLSearchParams(q));assert.equal(page.status,200);assert.match(page.headers.get('content-security-policy'), /form-action 'self' http:\/\/127\.0\.0\.1:54321\/auth\/callback;/);
   const dup=new URLSearchParams(q);dup.append('state',random());assert.equal((await fetch(url+'?'+dup)).status,400);
-  assert.equal((await fetch(url,{method:'POST',body:new URLSearchParams({...q,password:'wrong'})})).status,401);
+  const retry=await fetch(url,{method:'POST',body:new URLSearchParams({...q,password:'wrong'})});assert.equal(retry.status,401);assert.equal(retry.headers.get('content-security-policy'),page.headers.get('content-security-policy'));
   assert.equal((await fetch(h.base+prefix+'refresh',{method:'POST',body:'abc'})).status,415);
   assert.equal((await h.post('refresh',{refreshToken:'x'.repeat(17000)})).status,413);
 });

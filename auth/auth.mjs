@@ -102,9 +102,15 @@ export function createAuthService(env = process.env, clock = Date.now) {
     if (!body || typeof body !== 'object' || Array.isArray(body)) throw fail(400, 'invalid_request');
     return body;
   }
+  const contentPolicy = (callback = '') => `default-src 'none'; style-src 'unsafe-inline'; form-action 'self'${callback ? ' ' + callback : ''}; frame-ancestors 'none'; base-uri 'none'`;
+  // Chromium applies form-action to the 303 destination as well as the POST.
+  // Only the validated, request-specific desktop loopback callback is permitted.
+  function loginPage(res, status, fields, error = '') {
+    return respond(res, status, form(fields, error), { 'content-security-policy': contentPolicy(new URL(fields.redirect_uri).href) });
+  }
   function respond(res, status, value, headers = {}) {
     const html = typeof value === 'string';
-    res.writeHead(status, { 'content-type': html ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': "default-src 'none'; style-src 'unsafe-inline'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'", ...headers });
+    res.writeHead(status, { 'content-type': html ? 'text/html; charset=utf-8' : 'application/json', 'cache-control': 'no-store', 'referrer-policy': 'no-referrer', 'x-content-type-options': 'nosniff', 'content-security-policy': contentPolicy(), ...headers });
     res.end(html ? value : JSON.stringify(value));
   }
   const methods = new Set(['session','refresh','logout','profile','org','capabilities','relay-token']);
@@ -118,14 +124,14 @@ export function createAuthService(env = process.env, clock = Date.now) {
         if (!['GET','POST'].includes(req.method)) throw fail(405, 'method_not_allowed');
         const params = req.method === 'GET' ? url.searchParams : await read(req, 'form');
         const fields = authorizationRequest(params);
-        if (req.method === 'GET') return respond(res, 200, form(fields));
+        if (req.method === 'GET') return loginPage(res, 200, fields);
         requireEnrollment();
         const now = clock();
         failureWindow = failureWindow.filter(t => now - t < 60_000);
         if (failureWindow.length >= 10) throw fail(429, 'try_again_later');
         if (params.getAll('password').length !== 1 || !equal(params.get('password'), cfg.password)) {
           failureWindow.push(now);
-          return respond(res, 401, form(fields, 'Incorrect password.'));
+          return loginPage(res, 401, fields, 'Incorrect password.');
         }
         for (const [code, grant] of codes) if (now >= grant.expiry) codes.delete(code);
         if (codes.size >= 128) throw fail(429, 'try_again_later');
