@@ -1,7 +1,10 @@
 # Orca Relay Next
 
+English | [简体中文](README.zh-CN.md)
+
 **Secure, self-hosted relay for Orca. Your devices, your infrastructure.**
 
+[![Build](https://github.com/ahang39/orca-relay-next/actions/workflows/release.yml/badge.svg)](https://github.com/ahang39/orca-relay-next/actions/workflows/release.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](#quick-start)
 [![Upstream](https://img.shields.io/badge/upstream-Orca%20Stable-blue)](https://github.com/stablyai/orca/releases/latest)
@@ -55,7 +58,7 @@ The release workflow resolves GitHub's latest official stable release and freeze
 | Relay | `ghcr.io/ahang39/orca-relay-next/relay` |
 | Guard | `ghcr.io/ahang39/orca-relay-next/guard` |
 
-All three share matching tags. `latest` follows the successful stable build; prefer the exact `orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>` tag for reproducible deployments. Project release tags (`v*`) can publish fixed project versions. First publication requires the GitHub repository and public GHCR packages; the workflow and package visibility must be confirmed by the maintainer.
+All three share matching tags. `latest` follows the successful stable build; prefer the exact `orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>` tag for reproducible deployments. Project release tags (`v*`) can publish fixed project versions. Check [Actions](https://github.com/ahang39/orca-relay-next/actions) and [Packages](https://github.com/ahang39?tab=packages) for available builds. Use the same immutable image tag for all components; the three `latest` tags are promoted sequentially, not transactionally.
 
 ## Security and limitations
 
