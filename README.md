@@ -16,9 +16,23 @@ Want to connect your Orca desktop and mobile devices through your own server wit
 - **Simple Docker Compose stack**: Three lightweight, multi-arch images (`amd64` / `arm64`) backed by a single SQLite volume.
 - **Zero-patch architecture**: The official Relay runs unmodified, so upstream upgrades stay decoupled from the security layer.
 
+## Images and releases
+
+**Recommended: deploy the pre-built images from GitHub Container Registry (GHCR).** Public images for Linux `amd64` and `arm64` are ready to use without local builds or a registry login.
+
+| Component | GHCR Image |
+| --- | --- |
+| Auth | `ghcr.io/ahang39/orca-relay-next/auth:latest` |
+| Relay | `ghcr.io/ahang39/orca-relay-next/relay:latest` |
+| Guard | `ghcr.io/ahang39/orca-relay-next/guard:latest` |
+
+- **Tagging**: All three components share identical tags. `latest` tracks the newest passing Stable build, while project release tags (`v*`) publish fixed project versions.
+- **Recommended for production**: Pin all three services to the same immutable build tag (`orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>`). The three `latest` tags are promoted sequentially rather than transactionally, so pinning avoids version drift during rollouts.
+- Browse [published packages](https://github.com/ahang39?tab=packages) and [builds](https://github.com/ahang39/orca-relay-next/actions). Follow [Quick start](#quick-start) to deploy the images together.
+
 ## Quick start
 
-**No local compilation or GitHub login required.** Pre-built public images are published on GHCR for Linux `amd64` and `arm64`.
+The following setup uses the published GHCR images directly. You only need the Compose file, configuration template and one-time initialization script.
 
 **Prerequisites:**
 - Docker Compose v2
@@ -27,9 +41,14 @@ Want to connect your Orca desktop and mobile devices through your own server wit
 
 ### 1. Initialize configuration
 
+In a new deployment directory, download the three setup files:
+
 ```bash
-git clone https://github.com/ahang39/orca-relay-next.git
+mkdir -p orca-relay-next/scripts
 cd orca-relay-next
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/compose.yaml -o compose.yaml
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/.env.example -o .env.example
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/scripts/init.py -o scripts/init.py
 python3 scripts/init.py
 ```
 
@@ -39,7 +58,7 @@ Open the generated `.env` file and set:
 - `AUTH_ALLOWED_RELAY_HOSTS` — comma-separated list of approved desktop host IDs
 
 > [!TIP]
-> **How to get a desktop host ID:** Start Orca on your desktop, locate `orca-e2ee-keypair.json` in its active profile directory, and run locally:
+> **How to get a desktop host ID:** Start Orca on your desktop, locate `orca-e2ee-keypair.json` in its active profile directory, download the same `scripts/init.py` on that desktop if needed, and run locally:
 > ```bash
 > python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
 > ```
@@ -108,20 +127,6 @@ flowchart TD
 - **Guard** (`127.0.0.1:18971`): Shares the same enrollment deadline with Auth and gates incoming traffic before it reaches the Relay.
 - **Official Orca Relay** (internal only): Runs completely unmodified inside the Compose network, handling host proofs, device credentials, and end-to-end encrypted transport over a single SQLite volume.
 
-## Images and releases
-
-On every release run, GitHub Actions resolves the latest official Orca Stable release and pins its exact commit across the entire pipeline. It verifies source blobs, runs Auth/Guard unit tests and a live upstream Relay integration test, and publishes multi-arch images (`linux/amd64`, `linux/arm64`) to GHCR:
-
-| Component | GHCR Image |
-| --- | --- |
-| Auth | `ghcr.io/ahang39/orca-relay-next/auth` |
-| Relay | `ghcr.io/ahang39/orca-relay-next/relay` |
-| Guard | `ghcr.io/ahang39/orca-relay-next/guard` |
-
-- **Tagging**: All three components share identical tags. `latest` tracks the newest passing Stable build, while project release tags (`v*`) publish fixed project versions.
-- **Recommended for production**: Pin all three services to the same immutable build tag (`orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>`). The three `latest` tags are promoted sequentially rather than transactionally, so pinning avoids version drift during rollouts.
-- Check the repository's **Actions** and **Packages** tabs for available builds.
-
 ## Security and limitations
 
 This project is designed for **single-owner self-hosting**, not as a multi-tenant authentication platform. Please review [`SECURITY.md`](SECURITY.md) for the full threat model, and keep these boundaries in mind:
@@ -131,9 +136,13 @@ This project is designed for **single-owner self-hosting**, not as a multi-tenan
 
 ## Development
 
+On every release run, GitHub Actions resolves the latest official Orca Stable release and pins its exact commit across the entire pipeline. It verifies source blobs, runs Auth/Guard unit tests and a live upstream Relay integration test, and publishes multi-arch images (`linux/amd64`, `linux/arm64`) to GHCR.
+
 Run the local test suite and full integration verification:
 
 ```bash
+git clone https://github.com/ahang39/orca-relay-next.git
+cd orca-relay-next
 node --test auth/auth.test.mjs
 go -C guard test -race ./...
 go -C guard vet ./...

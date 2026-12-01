@@ -16,9 +16,23 @@
 - **Docker Compose 一键部署**：三个多架构镜像（`amd64` / `arm64`），仅挂载一个 SQLite 数据卷。
 - **零侵入解耦**：官方 Relay 保持原样运行，安全层独立维护升级，互不干扰。
 
+## 镜像与版本
+
+**推荐直接使用 GitHub Container Registry（GHCR）的预构建镜像部署。** 公开镜像支持 Linux `amd64` / `arm64`，无需本地编译，也无需登录镜像仓库。
+
+| 组件 | GHCR 镜像 |
+| --- | --- |
+| Auth | `ghcr.io/ahang39/orca-relay-next/auth:latest` |
+| Relay | `ghcr.io/ahang39/orca-relay-next/relay:latest` |
+| Guard | `ghcr.io/ahang39/orca-relay-next/guard:latest` |
+
+- **标签规则**：三个镜像共用一致的版本标签。`latest` 跟随最新通过验证的稳定构建；项目自身的 `v*` 标签用于发布固定版本。
+- **生产部署建议**：三个镜像的 `latest` 是依次推送而非原子更新的。为避免跨镜像版本混用，建议统一锁定到同一个完整构建标签：`orca-vX.Y.Z-<源码版本>-r<运行ID>-<尝试次数>`。
+- 查看[已发布镜像](https://github.com/ahang39?tab=packages)和[构建记录](https://github.com/ahang39/orca-relay-next/actions)，按下方[快速部署](#快速部署)启动整套服务。
+
 ## 快速部署
 
-**无需本地编译，也无需登录 GitHub。** GHCR 公开镜像已预构建 Linux `amd64` 与 `arm64` 版本。
+以下流程直接使用 GHCR 发布的镜像，只需 Compose 文件、配置模板和一次性初始化脚本。
 
 **准备条件：**
 - Docker Compose v2
@@ -27,9 +41,14 @@
 
 ### 1. 初始化配置
 
+在新的部署目录中下载三个初始化文件：
+
 ```bash
-git clone https://github.com/ahang39/orca-relay-next.git
+mkdir -p orca-relay-next/scripts
 cd orca-relay-next
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/compose.yaml -o compose.yaml
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/.env.example -o .env.example
+curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/scripts/init.py -o scripts/init.py
 python3 scripts/init.py
 ```
 
@@ -39,7 +58,7 @@ python3 scripts/init.py
 - `AUTH_ALLOWED_RELAY_HOSTS`：允许接入的桌面主机 ID（多台电脑用英文逗号分隔）
 
 > [!TIP]
-> **如何获取桌面主机 ID：** 在需要接入的电脑上启动 Orca，找到当前配置目录中的 `orca-e2ee-keypair.json`，在**本机**运行：
+> **如何获取桌面主机 ID：** 在需要接入的电脑上启动 Orca，找到当前配置目录中的 `orca-e2ee-keypair.json`，如有需要在该电脑下载同一个 `scripts/init.py`，然后在**本机**运行：
 > ```bash
 > python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
 > ```
@@ -108,20 +127,6 @@ flowchart TD
 - **Guard**（仅监听 `127.0.0.1:18971`）：与 Auth 共享同一份配对截止时间，在流量进入 Relay 前执行准入拦截。
 - **官方 Orca Relay**（仅容器内网可达）：完全沿用上游官方实现，负责主机密钥证明、设备凭据管理及端到端加密传输，数据持久化至单一 SQLite 卷。
 
-## 镜像与版本
-
-GitHub Actions 每次构建都会自动解析最新的官方 Orca Stable Release，并在整条流水线中锁定同一个上游 commit。通过源码校验、Auth/Guard 单元测试以及真实 Relay 集成测试后，统一构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）：
-
-| 组件 | GHCR 镜像 |
-| --- | --- |
-| Auth | `ghcr.io/ahang39/orca-relay-next/auth` |
-| Relay | `ghcr.io/ahang39/orca-relay-next/relay` |
-| Guard | `ghcr.io/ahang39/orca-relay-next/guard` |
-
-- **标签规则**：三个镜像共用一致的版本标签。`latest` 跟随最新通过验证的稳定构建；项目自身的 `v*` 标签用于发布固定版本。
-- **生产部署建议**：三个镜像的 `latest` 是依次推送而非原子更新的。为避免跨镜像版本混用，建议统一锁定到同一个完整构建标签：`orca-vX.Y.Z-<源码版本>-r<运行ID>-<尝试次数>`。
-- 可在仓库的 **Actions** 与 **Packages** 页面查看所有可用构建。
-
 ## 安全边界
 
 本项目面向**个人自托管场景**，并非多租户认证平台。完整威胁模型请阅读 [`SECURITY.md`](SECURITY.md)，使用前请了解以下边界：
@@ -131,9 +136,13 @@ GitHub Actions 每次构建都会自动解析最新的官方 Orca Stable Release
 
 ## 开发与验证
 
+GitHub Actions 每次构建都会自动解析最新的官方 Orca Stable Release，并在整条流水线中锁定同一个上游 commit。通过源码校验、Auth/Guard 单元测试以及真实 Relay 集成测试后，统一构建并推送多架构镜像（`linux/amd64`、`linux/arm64`）。
+
 本地运行测试套件与完整集成验证：
 
 ```bash
+git clone https://github.com/ahang39/orca-relay-next.git
+cd orca-relay-next
 node --test auth/auth.test.mjs
 go -C guard test -race ./...
 go -C guard vet ./...
