@@ -4,7 +4,7 @@ English | [简体中文](deployment.zh-CN.md)
 
 ## Deploy from GitHub Container Registry
 
-Use the [quick start](../README.md#quick-start). `docker compose pull` downloads the public Auth, Relay and Guard images for your architecture; no registry login or local build is required. Keep the same image tag for all three services. The deployment only needs `compose.yaml` and a private `.env` after initialization; the source checkout is useful for the initialization and host-ID scripts.
+Use the [quick start](../README.md#quick-start). `docker compose pull` downloads the public Auth, Relay and Guard images for your architecture; no registry login or local build is required. Keep the same image tag for all three services. Download the [Docker ZIP](https://github.com/ahang39/orca-relay-next/releases/latest/download/orca-relay-next-docker.zip), or use the canonical [docker/](../docker/) directory in a checkout. After initialization only `compose.yaml` and the private `.env` are required at runtime. Release ZIPs pin the tested matching image tag.
 
 | Configuration | Meaning |
 |---|---|
@@ -17,7 +17,7 @@ Use the [quick start](../README.md#quick-start). `docker compose pull` downloads
 | `AUTH_SIGNING_KEY`, `ASSIGNMENT_SIGNING_KEY` | Generated server signing material; keep private and persistent |
 | `AUTH_PORT`, `RELAY_PORT` | Loopback host ports, default 18970 and 18971 |
 
-Run `python3 scripts/init.py` from the deployment directory with the repository's `.env.example` available. It will never overwrite an existing `.env`. Keep the generated password and signing keys private. To view the password in your own server terminal, run `grep '^AUTH_PASSWORD=' .env`; do not paste the output into issue reports or chats.
+Run `python3 init.py` in the extracted deployment directory (or `docker/`) with `.env.example` next to it. It will never overwrite an existing `.env`. Keep the generated password and signing keys private. To view the password in your own server terminal, run `grep '^AUTH_PASSWORD=' .env`; do not paste the output into issue reports or chats.
 
 ## Reverse proxy
 
@@ -83,10 +83,10 @@ Windows (PowerShell):
 Get-ChildItem -Path $env:APPDATA -Filter orca-e2ee-keypair.json -File -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
 ```
 
-On that desktop, with Python 3 and this repository's script available, run the following (replace the file path; use `py -3` instead of `python3` on Windows if appropriate):
+On that desktop, with Python 3 and [init.py](../docker/init.py) available, run the following (replace the file path; use `py -3` instead of `python3` on Windows if appropriate):
 
 ```sh
-python3 scripts/init.py host-id "/path/to/orca-e2ee-keypair.json"
+python3 init.py host-id "/path/to/orca-e2ee-keypair.json"
 ```
 
 Copy only the resulting 16-character ID, not the file. Set `AUTH_ALLOWED_RELAY_HOSTS` on the server to the comma-separated IDs of your approved desktops. If the key is missing, check the active profile and mobile connection settings before proceeding; do not invent an ID or regenerate an existing key. Host allowlisting is checked in both enrollment modes. Apply changes to Auth using `docker compose up -d --no-deps --wait auth`.
@@ -126,7 +126,7 @@ Confirm that paired devices reconnect. An empty deadline is persistent across re
 
 ## Upgrades and rollback
 
-Preserve `.env` and the named SQLite data volume. Back them up before upgrading. Use a consistent published build tag from [Actions](https://github.com/ahang39/orca-relay-next/actions) for all components when reproducibility matters; the rolling `latest` tags are promoted sequentially. Set `IMAGE_TAG` as needed, then run:
+Preserve `.env` and the named SQLite data volume. Back them up before upgrading. Use a consistent published build tag from [Actions](https://github.com/ahang39/orca-relay-next/actions) for all components when reproducibility matters; the rolling `latest` tags are promoted sequentially. Set `IMAGE_TAG` to the new matching build tag (or `latest` to follow rolling releases), update `compose.yaml` from the new bundle if it changed, then run:
 
 ```sh
 docker compose pull
@@ -152,4 +152,4 @@ When filing an issue, include the Orca version, OS, image tag, relevant redacted
 
 ## Local development
 
-Run `python3 scripts/build.py` in the checkout, then set `IMAGE_PREFIX=orca-relay-next` and `IMAGE_TAG=local`. These are local development tags, not GHCR packages. See [development tests](../README.md#development).
+Run `python3 scripts/build.py` in the checkout, then enter `docker/`, initialize the configuration if needed, and set `IMAGE_PREFIX=orca-relay-next` and `IMAGE_TAG=local`. These are local development tags, not GHCR packages. See [development tests](../README.md#development).

@@ -1,5 +1,5 @@
 // Minimal personal Orca Cloud protocol adapter. Node.js built-ins only.
-// Wire contract: stablyai/orca, pinned commit in compose.yaml.
+// Wire contract: stablyai/orca, pinned commit in relay/upstream.json.
 import * as crypto from 'node:crypto';
 import { createServer } from 'node:http';
 import { pathToFileURL } from 'node:url';

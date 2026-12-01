@@ -32,7 +32,7 @@
 
 ## 快速部署
 
-以下流程直接使用 GHCR 发布的镜像，只需 Compose 文件、配置模板和一次性初始化脚本。
+直接下载 GitHub Releases 提供的 Docker 部署包，无需拉取源码。
 
 **准备条件：**
 - Docker Compose v2
@@ -41,16 +41,14 @@
 
 ### 1. 初始化配置
 
-在新的部署目录中下载三个初始化文件：
+**[下载 Docker 部署包（ZIP）](https://github.com/ahang39/orca-relay-next/releases/latest/download/orca-relay-next-docker.zip)**，解压即可。包内已将三个镜像锁定到同一个通过验证的构建版本。
 
 ```bash
-mkdir -p orca-relay-next/scripts
-cd orca-relay-next
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/compose.yaml -o compose.yaml
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/.env.example -o .env.example
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/scripts/init.py -o scripts/init.py
-python3 scripts/init.py
+cd orca-relay-next-docker
+python3 init.py
 ```
+
+也可以克隆仓库后进入 [docker/](docker/) 目录（`cd docker`），其中保存唯一一份 Compose、配置模板和初始化脚本。
 
 打开生成的 `.env` 文件，填写以下三项：
 - `AUTH_ORIGIN`：Auth 服务的 HTTPS 域名（例如 `https://auth.example.com`）
@@ -58,9 +56,9 @@ python3 scripts/init.py
 - `AUTH_ALLOWED_RELAY_HOSTS`：允许接入的桌面主机 ID（多台电脑用英文逗号分隔）
 
 > [!TIP]
-> **如何获取桌面主机 ID：** 在需要接入的电脑上启动 Orca，找到当前配置目录中的 `orca-e2ee-keypair.json`，如有需要在该电脑下载同一个 `scripts/init.py`，然后在**本机**运行：
+> **如何获取桌面主机 ID：** 在需要接入的电脑上启动 Orca，找到当前配置目录中的 `orca-e2ee-keypair.json`，如有需要在该电脑下载同一个 [init.py](docker/init.py)，然后在**本机**运行：
 > ```bash
-> python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
+> python3 init.py host-id /path/to/orca-e2ee-keypair.json
 > ```
 > **只把输出的主机 ID 填进服务端 `.env`，切勿上传或传输密钥文件本身。** 你的登录密码已自动生成，保存在 `.env` 的 `AUTH_PASSWORD` 中。
 

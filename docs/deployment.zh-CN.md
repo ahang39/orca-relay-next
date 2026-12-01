@@ -4,7 +4,7 @@
 
 ## 使用 GitHub 镜像部署
 
-按[快速部署](../README.zh-CN.md#快速部署)操作即可。`docker compose pull` 自动下载对应架构的公开 Auth、Relay、Guard 镜像，不需要注册表登录，也不需要本地编译。三个镜像使用相同版本标签。初始化后运行目录只需 `compose.yaml` 和私有 `.env`；源码仓库可单独保留，以使用初始化与主机 ID 工具。
+按[快速部署](../README.zh-CN.md#快速部署)操作即可。`docker compose pull` 自动下载对应架构的公开 Auth、Relay、Guard 镜像，不需要注册表登录，也不需要本地编译。三个镜像使用相同版本标签。下载 [Docker 部署包](https://github.com/ahang39/orca-relay-next/releases/latest/download/orca-relay-next-docker.zip)，或使用源码仓库的 [docker/](../docker/) 目录。初始化后运行目录只需 `compose.yaml` 和私有 `.env`；发布包默认锁定已验证的同一组镜像。
 
 | 配置项 | 含义 |
 |---|---|
@@ -17,7 +17,7 @@
 | `AUTH_SIGNING_KEY`、`ASSIGNMENT_SIGNING_KEY` | 初始化生成的签名材料，需要保密并持久保存 |
 | `AUTH_PORT`、`RELAY_PORT` | 宿主机回环端口，默认 18970、18971 |
 
-在部署目录执行 `python3 scripts/init.py`，脚本需要仓库中的 `.env.example`，不会覆盖已有 `.env`。在自己的服务器终端可用 `grep '^AUTH_PASSWORD=' .env` 查看密码，不要将输出粘贴到 Issue 或聊天中。
+在解压后的部署目录（或 `docker/`）执行 `python3 init.py`，脚本需要同目录下的 `.env.example`，不会覆盖已有 `.env`。在自己的服务器终端可用 `grep '^AUTH_PASSWORD=' .env` 查看密码，不要将输出粘贴到 Issue 或聊天中。
 
 ## HTTPS 反向代理
 
@@ -83,10 +83,10 @@ Windows（PowerShell）：
 Get-ChildItem -Path $env:APPDATA -Filter orca-e2ee-keypair.json -File -Recurse -ErrorAction SilentlyContinue | Select-Object -ExpandProperty FullName
 ```
 
-在对应桌面本机，用 Python 3 和仓库的脚本计算 ID（替换路径；Windows 可按安装方式将 `python3` 改为 `py -3`）：
+在对应桌面本机，用 Python 3 和 [init.py](../docker/init.py) 计算 ID（替换路径；Windows 可按安装方式将 `python3` 改为 `py -3`）：
 
 ```sh
-python3 scripts/init.py host-id "/path/to/orca-e2ee-keypair.json"
+python3 init.py host-id "/path/to/orca-e2ee-keypair.json"
 ```
 
 仅将输出的 16 字符 ID 填入服务端 `.env` 的 `AUTH_ALLOWED_RELAY_HOSTS`，多个 ID 用逗号分隔。不要传输密钥文件。如果找不到密钥，先确认当前档案和移动连接功能，不要凭空生成 ID 或删除已有密钥。锁定和临时开放时均检查白名单。修改后执行 `docker compose up -d --no-deps --wait auth`。
@@ -126,7 +126,7 @@ curl -fsS https://relay.example.com/health
 
 ## 升级与回滚
 
-保留并备份 `.env` 和命名 SQLite 数据卷。需要可复现版本时，从 [Actions](https://github.com/ahang39/orca-relay-next/actions) 选择三个组件一致的已发布构建标签；滚动 `latest` 标签是依次更新的。按需修改 `IMAGE_TAG`，再执行：
+保留并备份 `.env` 和命名 SQLite 数据卷。需要可复现版本时，从 [Actions](https://github.com/ahang39/orca-relay-next/actions) 选择三个组件一致的已发布构建标签；滚动 `latest` 标签是依次更新的。将 `IMAGE_TAG` 改为新的完整构建标签（或 `latest` 跟随滚动版本），如新版部署包的 Compose 有变化则同步更新 `compose.yaml`，再执行：
 
 ```sh
 docker compose pull
@@ -152,4 +152,4 @@ docker compose ps
 
 ## 本地开发
 
-在源码仓库执行 `python3 scripts/build.py`，部署目录配置 `IMAGE_PREFIX=orca-relay-next`、`IMAGE_TAG=local`。这是本地开发标签，不是 GHCR 包。参阅[开发与验证](../README.zh-CN.md#开发与验证)。
+在源码仓库执行 `python3 scripts/build.py`，然后进入 `docker/` 目录并按需初始化，配置 `IMAGE_PREFIX=orca-relay-next`、`IMAGE_TAG=local`。这是本地开发标签，不是 GHCR 包。参阅[开发与验证](../README.zh-CN.md#开发与验证)。

@@ -56,7 +56,7 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
-      contents: read
+      contents: write
       packages: write
     concurrency:
       group: publish-ghcr
@@ -94,3 +94,17 @@ jobs:
             fi
           done
           echo "Published $revision for linux/amd64 and linux/arm64" >> "$GITHUB_STEP_SUMMARY"
+      - name: Publish Docker deployment bundle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ needs.verify.outputs.tag }}
+        run: |
+          set -euo pipefail
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          revision="${UPSTREAM_TAG}-${GITHUB_SHA:0:12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          python3 scripts/package.py orca-relay-next-docker.zip --prefix "$prefix" --tag "$revision"
+          latest=false
+          if [[ "$GITHUB_REF" == refs/heads/main ]]; then latest=true; fi
+          gh release create "$revision" orca-relay-next-docker.zip \
+            --target "$GITHUB_SHA" --title "$revision" --latest="$latest" \
+            --notes "Download the Docker deployment bundle, extract it, run python3 init.py, edit .env and run docker compose up -d --wait. All three images are pinned to $revision. See README for desktop configuration and enrollment lock."

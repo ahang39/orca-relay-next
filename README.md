@@ -32,7 +32,7 @@ Want to connect your Orca desktop and mobile devices through your own server wit
 
 ## Quick start
 
-The following setup uses the published GHCR images directly. You only need the Compose file, configuration template and one-time initialization script.
+Download the ready-to-use Docker deployment bundle from GitHub Releases. No source checkout is required.
 
 **Prerequisites:**
 - Docker Compose v2
@@ -41,16 +41,14 @@ The following setup uses the published GHCR images directly. You only need the C
 
 ### 1. Initialize configuration
 
-In a new deployment directory, download the three setup files:
+**[Download the Docker deployment ZIP](https://github.com/ahang39/orca-relay-next/releases/latest/download/orca-relay-next-docker.zip)** and extract it. The bundle pins all three images to the same tested build.
 
 ```bash
-mkdir -p orca-relay-next/scripts
-cd orca-relay-next
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/compose.yaml -o compose.yaml
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/.env.example -o .env.example
-curl -fsSL https://raw.githubusercontent.com/ahang39/orca-relay-next/main/scripts/init.py -o scripts/init.py
-python3 scripts/init.py
+cd orca-relay-next-docker
+python3 init.py
 ```
+
+Alternatively, clone the repository and use the [docker/](docker/) directory (`cd docker`). It contains the canonical Compose file, template and initialization script.
 
 Open the generated `.env` file and set:
 - `AUTH_ORIGIN` — your HTTPS domain for Auth (e.g., `https://auth.example.com`)
@@ -58,9 +56,9 @@ Open the generated `.env` file and set:
 - `AUTH_ALLOWED_RELAY_HOSTS` — comma-separated list of approved desktop host IDs
 
 > [!TIP]
-> **How to get a desktop host ID:** Start Orca on your desktop, locate `orca-e2ee-keypair.json` in its active profile directory, download the same `scripts/init.py` on that desktop if needed, and run locally:
+> **How to get a desktop host ID:** Start Orca on your desktop, locate `orca-e2ee-keypair.json` in its active profile directory, download the same [init.py](docker/init.py) on that desktop if needed, and run locally:
 > ```bash
-> python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
+> python3 init.py host-id /path/to/orca-e2ee-keypair.json
 > ```
 > Copy **only the printed host ID** to your server—never upload or copy the keypair file itself. Your login password is automatically generated and saved as `AUTH_PASSWORD` in `.env`.
 

@@ -20,12 +20,10 @@ if len(sys.argv) == 3 and sys.argv[1] == 'host-id':
     print(base64.urlsafe_b64encode(hashlib.sha256(public_key).digest()).decode()[:16])
     raise SystemExit(0)
 if len(sys.argv) != 1:
-    raise SystemExit('Usage: python3 scripts/init.py [host-id /path/to/orca-e2ee-keypair.json]')
+    raise SystemExit('Usage: python3 init.py [host-id /path/to/orca-e2ee-keypair.json]')
 
-root = Path.cwd()
-template = Path(__file__).resolve().parent.parent / '.env.example'
-if not template.exists():
-    template = root / '.env.example'
+root = Path(__file__).resolve().parent
+template = root / '.env.example'
 key = subprocess.check_output(['openssl', 'genpkey', '-algorithm', 'EC', '-pkeyopt', 'ec_paramgen_curve:P-256'], text=True).strip().replace('\n', r'\n')
 values = {'AUTH_PASSWORD': secrets.token_urlsafe(32), 'AUTH_SIGNING_KEY': "'" + key + "'", 'ASSIGNMENT_SIGNING_KEY': secrets.token_urlsafe(48)}
 lines = template.read_text().splitlines()
