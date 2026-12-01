@@ -2,67 +2,94 @@
 
 English | [简体中文](README.zh-CN.md)
 
-**Secure, self-hosted relay for Orca. Your devices, your infrastructure.**
+**A private, self-hosted relay for Orca—your devices, your infrastructure.**
 
 [![Build](https://github.com/ahang39/orca-relay-next/actions/workflows/release.yml/badge.svg)](https://github.com/ahang39/orca-relay-next/actions/workflows/release.yml)
 [![MIT License](https://img.shields.io/badge/license-MIT-green.svg)](LICENSE)
 [![Docker](https://img.shields.io/badge/Docker-amd64%20%7C%20arm64-2496ED?logo=docker&logoColor=white)](#quick-start)
 [![Upstream](https://img.shields.io/badge/upstream-Orca%20Stable-blue)](https://github.com/stablyai/orca/releases/latest)
 
-Connect your Orca desktop and mobile devices using a relay you control. An independent Auth adapter and a small enrollment Guard wrap the official Relay, with no upstream source patches and no external database.
+Want to connect your Orca desktop and mobile devices through your own server without leaving a relay open to the internet? **Orca Relay Next** wraps the official Orca Relay with a lightweight **Auth** adapter and an enrollment **Guard**: only your pre-approved desktops can connect, and once your phones are paired, you can lock the door to all new sign-ins—with **zero upstream patches** and **no external database**.
 
-- **Closed enrollment:** allow only approved desktop keys and freeze new device pairing automatically.
-- **Official Stable releases:** follow the latest non-prerelease Orca release, never nightly or RC builds.
-- **Docker Compose:** three independent, multi-architecture images, one SQLite volume.
-- **No upstream patches:** upgrade the Relay independently of the security layer.
+- **Locked by default**: Only pre-approved desktop keys are accepted. Open a temporary pairing window when adding a device, then lock it back down (or let it expire automatically).
+- **Official Stable releases**: Automatically tracks the latest non-prerelease Orca release—never nightly or RC builds.
+- **Simple Docker Compose stack**: Three lightweight, multi-arch images (`amd64` / `arm64`) backed by a single SQLite volume.
+- **Zero-patch architecture**: The official Relay runs unmodified, so upstream upgrades stay decoupled from the security layer.
 
 ## Quick start
 
-**No compilation or GitHub login required.** Public GHCR images support Linux `amd64` and `arm64`. You need Docker Compose v2, Python 3 and OpenSSL for initialization, and two HTTPS origins served by a reverse proxy.
+**No local compilation or GitHub login required.** Pre-built public images are published on GHCR for Linux `amd64` and `arm64`.
 
-### 1. Initialize
+**Prerequisites:**
+- Docker Compose v2
+- Python 3 and OpenSSL (for one-time initialization)
+- Two HTTPS domains routed via your reverse proxy (one for Auth, one for Relay/Guard)
 
-```sh
+### 1. Initialize configuration
+
+```bash
 git clone https://github.com/ahang39/orca-relay-next.git
 cd orca-relay-next
 python3 scripts/init.py
 ```
 
-Edit `.env`: set `AUTH_ORIGIN`, `RELAY_ORIGIN` and `AUTH_ALLOWED_RELAY_HOSTS` (comma-separated approved desktop IDs). To obtain an ID, start Orca on that desktop, locate the active profile's `orca-e2ee-keypair.json`, then run `python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json` locally. Copy only the resulting ID to the server, never the keypair. The generated login password is the `AUTH_PASSWORD` entry in `.env`.
+Open the generated `.env` file and set:
+- `AUTH_ORIGIN` — your HTTPS domain for Auth (e.g., `https://auth.example.com`)
+- `RELAY_ORIGIN` — your HTTPS domain for Guard/Relay (e.g., `https://relay.example.com`)
+- `AUTH_ALLOWED_RELAY_HOSTS` — comma-separated list of approved desktop host IDs
 
-### 2. Pull and start
+> [!TIP]
+> **How to get a desktop host ID:** Start Orca on your desktop, locate `orca-e2ee-keypair.json` in its active profile directory, and run locally:
+> ```bash
+> python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
+> ```
+> Copy **only the printed host ID** to your server—never upload or copy the keypair file itself. Your login password is automatically generated and saved as `AUTH_PASSWORD` in `.env`.
 
-```sh
+### 2. Pull images and start services
+
+```bash
 docker compose pull
 docker compose up -d --wait
 ```
 
-Configure HTTPS reverse proxy routes for Auth (`127.0.0.1:18970`) and Guard (`127.0.0.1:18971`), then configure the desktop's cloud and relay environment variables. Follow the [deployment guide](docs/deployment.md#desktop-configuration) for copyable macOS and Windows commands, including locating the host key. The official Relay remains internal.
+Next, point your HTTPS reverse proxy to the local loopback ports:
+- **Auth** (`AUTH_ORIGIN`) → `127.0.0.1:18970`
+- **Guard** (`RELAY_ORIGIN`) → `127.0.0.1:18971`
 
-### 3. Pair, then lock
+The official Relay stays strictly inside the Docker network and is never exposed directly. Once the proxy is ready, configure your desktop's cloud and relay environment variables—see the [deployment guide](docs/deployment.md#desktop-configuration) for copyable macOS/Windows commands and keypair locations.
 
-Enrollment is **closed by default**. To pair, generate a deadline one hour in the future:
+### 3. Pair devices, then lock it down
 
-```sh
-python3 -c 'from datetime import datetime, timezone, timedelta; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
-```
+New sign-ins and device pairings are **blocked by default**. To pair your devices, temporarily open an enrollment window:
 
-Put the result in `AUTH_ENROLLMENT_UNTIL` in `.env`, then apply it:
+1. **Generate a deadline** (for example, 1 hour from now in UTC):
 
-```sh
-docker compose up -d --no-deps --wait auth guard
-```
+   ```sh
+   python3 -c 'from datetime import datetime, timezone, timedelta; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
+   ```
 
-Sign in to Orca with `AUTH_PASSWORD`, pair your intended mobile devices, and confirm they connect. **Enable the enrollment lock (Turtle mode)** by clearing `AUTH_ENROLLMENT_UNTIL=` in `.env` and running the same Compose command. Existing devices can reconnect and renew; new sign-in, invitations and device credential installation are denied. The window also closes automatically at its deadline. Restarting Guard briefly interrupts connections; check that your paired devices reconnect.
+2. **Open the window**: paste the timestamp into `AUTH_ENROLLMENT_UNTIL` in `.env` and reload Auth and Guard:
 
-Verify the lock using your own Auth origin:
+   ```bash
+   docker compose up -d --no-deps --wait auth guard
+   ```
 
-```sh
-curl -i https://auth.example.com/v1/desktop/auth/authorize
-# HTTP 403, {"error":"enrollment_locked"}
-```
+3. **Pair your devices**: sign in to Orca with `AUTH_PASSWORD`, pair your mobile devices, and verify they connect.
 
-See [operations and troubleshooting](docs/deployment.md#enrollment-lock-turtle-mode) for verification, upgrades, and common errors. Never expose the internal Relay directly.
+4. **Lock enrollment ("Turtle mode")**: clear `AUTH_ENROLLMENT_UNTIL=` in `.env` and run the same `docker compose up -d --no-deps --wait auth guard` command (or wait for the deadline to expire automatically).
+
+   - **What stays working**: Already-paired devices continue to reconnect and renew credentials normally.
+   - **What gets blocked**: New sign-ins, invitations, and new device credential installations are rejected.
+   - *Note: Recreating Guard briefly interrupts active connections—confirm your paired devices reconnect.*
+
+5. **Verify the lock** against your Auth domain:
+
+   ```bash
+   curl -i https://auth.example.com/v1/desktop/auth/authorize
+   # Expected: HTTP 403, {"error":"enrollment_locked"}
+   ```
+
+For upgrades, verification, and troubleshooting, see [operations and troubleshooting](docs/deployment.md#enrollment-lock-turtle-mode). **Never expose the internal Relay port directly.**
 
 ## Architecture
 
@@ -77,27 +104,36 @@ flowchart TD
     R -. JWKS .-> A
 ```
 
-Auth and Guard share one expiration-based enrollment policy. The official Relay alone handles host proof, device credentials and encrypted transport. Only Auth and Guard have loopback host ports; Relay is reachable inside the Compose network.
+- **Auth** (`127.0.0.1:18970`): Enforces the desktop host allowlist, issues tokens, and exposes JWKS to the Relay.
+- **Guard** (`127.0.0.1:18971`): Shares the same enrollment deadline with Auth and gates incoming traffic before it reaches the Relay.
+- **Official Orca Relay** (internal only): Runs completely unmodified inside the Compose network, handling host proofs, device credentials, and end-to-end encrypted transport over a single SQLite volume.
 
 ## Images and releases
 
-The release workflow resolves GitHub's latest official stable release and freezes its commit for the entire run. It verifies source blobs, runs Auth/Guard tests and a real upstream Relay integration test, then builds all three images for Linux AMD64 and ARM64. The published image names are:
+On every release run, GitHub Actions resolves the latest official Orca Stable release and pins its exact commit across the entire pipeline. It verifies source blobs, runs Auth/Guard unit tests and a live upstream Relay integration test, and publishes multi-arch images (`linux/amd64`, `linux/arm64`) to GHCR:
 
-| Component | Image |
-|---|---|
+| Component | GHCR Image |
+| --- | --- |
 | Auth | `ghcr.io/ahang39/orca-relay-next/auth` |
 | Relay | `ghcr.io/ahang39/orca-relay-next/relay` |
 | Guard | `ghcr.io/ahang39/orca-relay-next/guard` |
 
-All three share matching tags. `latest` follows the successful stable build; prefer the exact `orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>` tag for reproducible deployments. Project release tags (`v*`) can publish fixed project versions. Check [Actions](https://github.com/ahang39/orca-relay-next/actions) and [Packages](https://github.com/ahang39?tab=packages) for available builds. Use the same immutable image tag for all components; the three `latest` tags are promoted sequentially, not transactionally.
+- **Tagging**: All three components share identical tags. `latest` tracks the newest passing Stable build, while project release tags (`v*`) publish fixed project versions.
+- **Recommended for production**: Pin all three services to the same immutable build tag (`orca-vX.Y.Z-<source revision>-r<run ID>-<attempt>`). The three `latest` tags are promoted sequentially rather than transactionally, so pinning avoids version drift during rollouts.
+- Check the repository's **Actions** and **Packages** tabs for available builds.
 
 ## Security and limitations
 
-Read [SECURITY.md](SECURITY.md) for the threat model. This is a single-owner service, not a multi-tenant authentication platform. Existing stateless refresh credentials are not revoked by logout. Enrollment locks do not defend against compromised trusted endpoints or volumetric denial of service.
+This project is designed for **single-owner self-hosting**, not as a multi-tenant authentication platform. Please review [`SECURITY.md`](SECURITY.md) for the full threat model, and keep these boundaries in mind:
+
+- Existing stateless refresh credentials are not immediately revoked upon logout.
+- Enrollment locking does not protect against an already-compromised trusted device or volumetric denial-of-service (DDoS) attacks.
 
 ## Development
 
-```sh
+Run the local test suite and full integration verification:
+
+```bash
 node --test auth/auth.test.mjs
 go -C guard test -race ./...
 go -C guard vet ./...
@@ -105,8 +141,12 @@ python3 scripts/build.py
 python3 tests/test_integration.py
 ```
 
-`relay/upstream.json` is the reproducible local stable snapshot. `python3 relay/fetch.py --latest` refreshes it. CI always resolves a fresh official Stable snapshot. The test runner uses temporary secrets, ports and its own SQLite volume and cleans them up. Actual desktop/mobile pairing should be validated when the upstream protocol changes.
+- `relay/upstream.json` pins the reproducible local Stable snapshot; run `python3 relay/fetch.py --latest` to refresh it (CI always resolves a fresh official Stable snapshot).
+- The integration test runner spins up isolated temporary secrets, ports, and a disposable SQLite volume, cleaning everything up afterward.
+- Real desktop-to-mobile pairing should still be tested manually whenever the upstream Orca protocol changes.
 
 ## License
 
-MIT. Unofficial community project, not affiliated with Orca or Stably. The upstream [Orca](https://github.com/stablyai/orca) MIT and Gorilla WebSocket BSD license notices are included in [LICENSES](LICENSES/). The upstream Dockerfile is used as provided, with a final distribution stage adding its license notice.
+MIT. This is an unofficial community project and is not affiliated with Orca or Stably.
+
+Upstream license notices (Orca MIT and Gorilla WebSocket BSD) are preserved in [LICENSES](LICENSES/). The official upstream Dockerfile is used as provided, with a final distribution stage that adds only its license notice.
