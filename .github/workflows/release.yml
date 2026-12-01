@@ -1,0 +1,96 @@
+name: Stable relay images
+on:
+  pull_request:
+  push:
+    branches: [main]
+    tags: ['v*']
+  schedule:
+    - cron: '20 3 * * *'
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: relay-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  verify:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    outputs:
+      lock: ${{ steps.upstream.outputs.lock }}
+      tag: ${{ steps.upstream.outputs.tag }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 24.22.2
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: 1.27.4
+          cache-dependency-path: guard/go.sum
+      - name: Resolve latest official stable release
+        id: upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 relay/fetch.py --latest
+          echo "lock=$(cat relay/upstream.json)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(python3 -c 'import json; print("orca-"+json.load(open("relay/upstream.json"))["tag"])')" >> "$GITHUB_OUTPUT"
+      - name: Unit tests
+        run: |
+          node --test auth/auth.test.mjs
+          go -C guard test -race ./...
+          go -C guard vet ./...
+      - name: Build and test the exact stable release
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 scripts/build.py
+          python3 tests/test_integration.py
+  publish:
+    if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
+    needs: verify
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
+      packages: write
+    concurrency:
+      group: publish-ghcr
+      cancel-in-progress: false
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ github.token }}
+      - name: Publish matching multi-arch images
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+          UPSTREAM_LOCK: ${{ needs.verify.outputs.lock }}
+          UPSTREAM_TAG: ${{ needs.verify.outputs.tag }}
+          SOURCE: ${{ github.server_url }}/${{ github.repository }}
+        run: |
+          set -euo pipefail
+          printf '%s\n' "$UPSTREAM_LOCK" > relay/upstream.json
+          prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
+          revision="${UPSTREAM_TAG}-${GITHUB_SHA:0:12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          python3 scripts/build.py --prefix "$prefix" --tag "$revision" --platforms linux/amd64,linux/arm64 --push --source "$SOURCE" --revision "$GITHUB_SHA"
+          # Promote only after all three immutable images were successfully pushed.
+          for component in auth relay guard; do
+            image="$prefix/$component"
+            if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+              docker buildx imagetools create --tag "$image:${GITHUB_REF_NAME}" "$image:$revision"
+            else
+              docker buildx imagetools create --tag "$image:$UPSTREAM_TAG" --tag "$image:latest" "$image:$revision"
+            fi
+          done
+          echo "Published $revision for linux/amd64 and linux/arm64" >> "$GITHUB_STEP_SUMMARY"

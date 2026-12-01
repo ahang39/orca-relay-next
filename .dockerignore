@@ -1,0 +1,10 @@
+**
+!auth/
+!auth/auth.mjs
+!guard/
+!guard/go.mod
+!guard/go.sum
+!guard/main.go
+!LICENSE
+!LICENSES/
+!LICENSES/Gorilla-WebSocket.txt

@@ -1,0 +1,56 @@
+name: ${COMPOSE_PROJECT_NAME:-orca-relay-next}
+services:
+  auth:
+    image: ${IMAGE_PREFIX:-ghcr.io/ahang39/orca-relay-next}/auth:${IMAGE_TAG:-latest}
+    user: node
+    restart: unless-stopped
+    environment:
+      PORT: '8081'
+      AUTH_PASSWORD: ${AUTH_PASSWORD:?required}
+      AUTH_SIGNING_KEY: ${AUTH_SIGNING_KEY:?required}
+      AUTH_ISSUER: ${AUTH_ORIGIN:?required}
+      AUTH_EMAIL: ${AUTH_EMAIL:-owner@orca.local}
+      AUTH_ENROLLMENT_UNTIL: ${AUTH_ENROLLMENT_UNTIL:-}
+      AUTH_ALLOWED_RELAY_HOSTS: ${AUTH_ALLOWED_RELAY_HOSTS:?required}
+    ports: ['127.0.0.1:${AUTH_PORT:-18970}:8081']
+    healthcheck:
+      test: ['CMD','node','-e','fetch("http://127.0.0.1:8081/health").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+  relay:
+    image: ${IMAGE_PREFIX:-ghcr.io/ahang39/orca-relay-next}/relay:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      auth: {condition: service_healthy}
+    environment:
+      ORCA_RELAY_ROLE: combined
+      ORCA_RELAY_PUBLIC_URL: ${RELAY_ORIGIN:?required}
+      ORCA_RELAY_CELL_URL: ${RELAY_ORIGIN:?required}
+      ORCA_RELAY_AUTH_ISSUER: ${AUTH_ORIGIN:?required}
+      ORCA_RELAY_JWKS_URL: http://auth:8081/.well-known/jwks.json
+      ORCA_RELAY_ASSIGNMENT_SIGNING_KEY: ${ASSIGNMENT_SIGNING_KEY:?required}
+      ORCA_RELAY_ADMIN_AUDIENCE: https://admin.invalid
+      ORCA_RELAY_DEPLOY_SERVICE_ACCOUNT: nobody@invalid.example
+      ORCA_RELAY_DATA_DIR: /home/node/relay
+    volumes: [relay-data:/home/node]
+    healthcheck:
+      test: ['CMD','node','-e','fetch("http://127.0.0.1:8080/ready").then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))']
+      interval: 10s
+      timeout: 5s
+      retries: 3
+  guard:
+    image: ${IMAGE_PREFIX:-ghcr.io/ahang39/orca-relay-next}/guard:${IMAGE_TAG:-latest}
+    restart: unless-stopped
+    depends_on:
+      relay: {condition: service_healthy}
+    environment:
+      RELAY_UPSTREAM: http://relay:8080
+      ENROLLMENT_UNTIL: ${AUTH_ENROLLMENT_UNTIL:-}
+    ports: ['127.0.0.1:${RELAY_PORT:-18971}:8080']
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: [no-new-privileges:true]
+volumes:
+  relay-data:
+    name: ${RELAY_DATA_VOLUME:-orca-relay-next-data}
