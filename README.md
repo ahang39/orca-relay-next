@@ -18,20 +18,51 @@ Connect your Orca desktop and mobile devices using a relay you control. An indep
 
 ## Quick start
 
-Requirements: Docker Compose, Python 3 and OpenSSL for one-time setup, and two HTTPS origins. No compiler or source build required once images are published.
+**No compilation or GitHub login required.** Public GHCR images support Linux `amd64` and `arm64`. You need Docker Compose v2, Python 3 and OpenSSL for initialization, and two HTTPS origins served by a reverse proxy.
+
+### 1. Initialize
 
 ```sh
 git clone https://github.com/ahang39/orca-relay-next.git
 cd orca-relay-next
 python3 scripts/init.py
-# Edit .env: AUTH_ORIGIN, RELAY_ORIGIN and AUTH_ALLOWED_RELAY_HOSTS.
+```
+
+Edit `.env`: set `AUTH_ORIGIN`, `RELAY_ORIGIN` and `AUTH_ALLOWED_RELAY_HOSTS` (comma-separated approved desktop IDs). To obtain an ID, start Orca on that desktop, locate the active profile's `orca-e2ee-keypair.json`, then run `python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json` locally. Copy only the resulting ID to the server, never the keypair. The generated login password is the `AUTH_PASSWORD` entry in `.env`.
+
+### 2. Pull and start
+
+```sh
 docker compose pull
 docker compose up -d --wait
 ```
 
-To find each approved host ID, start Orca, locate its `orca-e2ee-keypair.json` in its user-data directory and run `python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json` on that desktop. This reads the public field and prints only the derived ID; never share the keypair file. Put the comma-separated IDs in `.env` before starting the stack.
+Configure HTTPS reverse proxy routes for Auth (`127.0.0.1:18970`) and Guard (`127.0.0.1:18971`), then configure the desktop's cloud and relay environment variables. Follow the [deployment guide](docs/deployment.md#desktop-configuration) for copyable macOS and Windows commands, including locating the host key. The official Relay remains internal.
 
-Configure your HTTPS reverse proxy for Auth and Relay, then set the desktop environment variables `ORCA_CLOUD_API_URL`, `ORCA_RELAY_URL` and `ORCA_CLOUD_CLIENT_ID=orca-desktop`. Restart Orca. See [deployment guide](docs/deployment.md) for examples, enrollment, and upgrades.
+### 3. Pair, then lock
+
+Enrollment is **closed by default**. To pair, generate a deadline one hour in the future:
+
+```sh
+python3 -c 'from datetime import datetime, timezone, timedelta; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
+```
+
+Put the result in `AUTH_ENROLLMENT_UNTIL` in `.env`, then apply it:
+
+```sh
+docker compose up -d --no-deps --wait auth guard
+```
+
+Sign in to Orca with `AUTH_PASSWORD`, pair your intended mobile devices, and confirm they connect. **Enable the enrollment lock (Turtle mode)** by clearing `AUTH_ENROLLMENT_UNTIL=` in `.env` and running the same Compose command. Existing devices can reconnect and renew; new sign-in, invitations and device credential installation are denied. The window also closes automatically at its deadline. Restarting Guard briefly interrupts connections; check that your paired devices reconnect.
+
+Verify the lock using your own Auth origin:
+
+```sh
+curl -i https://auth.example.com/v1/desktop/auth/authorize
+# HTTP 403, {"error":"enrollment_locked"}
+```
+
+See [operations and troubleshooting](docs/deployment.md#enrollment-lock-turtle-mode) for verification, upgrades, and common errors. Never expose the internal Relay directly.
 
 ## Architecture
 

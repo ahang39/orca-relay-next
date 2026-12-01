@@ -18,30 +18,51 @@
 
 ## 快速部署
 
-需要 Docker Compose、用于一次性初始化的 Python 3 和 OpenSSL，以及两个 HTTPS 域名。镜像发布后无需安装编译环境。
+**无需编译，也无需 GitHub 账号。** 公开 GHCR 镜像支持 Linux `amd64` / `arm64`。准备 Docker Compose v2、用于初始化的 Python 3 和 OpenSSL，以及两个可通过反向代理访问的 HTTPS 域名。
+
+### 1. 初始化
 
 ```sh
 git clone https://github.com/ahang39/orca-relay-next.git
 cd orca-relay-next
 python3 scripts/init.py
-# 编辑 .env 中的 AUTH_ORIGIN、RELAY_ORIGIN 和 AUTH_ALLOWED_RELAY_HOSTS
+```
+
+编辑 `.env`，填写 `AUTH_ORIGIN`、`RELAY_ORIGIN` 和 `AUTH_ALLOWED_RELAY_HOSTS`（逗号分隔的可信桌面主机 ID）。在每台电脑上启动 Orca，找到当前配置档案的 `orca-e2ee-keypair.json`，在本机运行 `python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json`。只把输出的 ID 填到服务端，切勿传输密钥文件。**登录密码就是 `.env` 中的 `AUTH_PASSWORD`。**
+
+### 2. 拉取镜像并启动
+
+```sh
 docker compose pull
 docker compose up -d --wait
 ```
 
-在每台准备授权的电脑上先启动 Orca，找到应用数据目录下的 `orca-e2ee-keypair.json`，然后在本机执行：
+配置 HTTPS 反向代理：Auth 指向 `127.0.0.1:18970`，Guard 指向 `127.0.0.1:18971`。官方 Relay 仅在容器网络内部可达。桌面端的 macOS / Windows 环境变量命令和主机 ID 查找方法见[中文部署指南](docs/deployment.zh-CN.md#桌面端配置)。
+
+### 3. 配对，然后开启龟壳
+
+默认禁止新登录和配对。先生成一小时后的 UTC 截止时间：
 
 ```sh
-python3 scripts/init.py host-id /path/to/orca-e2ee-keypair.json
+python3 -c 'from datetime import datetime, timezone, timedelta; print((datetime.now(timezone.utc)+timedelta(hours=1)).strftime("%Y-%m-%dT%H:%M:%SZ"))'
 ```
 
-此命令只根据公钥计算主机 ID。将批准的 ID 以逗号分隔填入 `.env`，不要复制或分享密钥文件。
+将输出填入 `.env` 的 `AUTH_ENROLLMENT_UNTIL`，应用配置：
 
-配置两个域名的 HTTPS 反向代理：Auth 指向 `127.0.0.1:18970`，Relay 指向 `127.0.0.1:18971`。在桌面端设置 `ORCA_CLOUD_API_URL`、`ORCA_RELAY_URL`、`ORCA_CLOUD_CLIENT_ID=orca-desktop`，重启 Orca。具体配置见[部署指南](docs/deployment.md)。
+```sh
+docker compose up -d --no-deps --wait auth guard
+```
 
-### 配对与锁定
+使用 `AUTH_PASSWORD` 登录 Orca，绑定手机并验证连接。**开启龟壳模式（Enrollment Lock）**：将 `.env` 改为 `AUTH_ENROLLMENT_UNTIL=`，再次执行上述命令。已配对设备仍可重连和续期；新登录、新邀请和新设备凭据安装被拒绝。配对窗口到期也会自动锁定。重建 Guard 会短暂中断连接，请确认已配对设备恢复连接。
 
-默认禁止新登录和设备配对。临时设置 `.env` 中的 `AUTH_ENROLLMENT_UNTIL` 为未来的 RFC3339 时间，并执行 `docker compose up -d --wait auth guard`。使用初始化密码登录并绑定手机。完成后删除截止时间配置并执行同一命令，即可提前关闭配对窗口。已签发的邀请最长可存活十分钟；对外开放前核对设备并等待旧邀请过期。
+验证锁定（替换为自己的 Auth 域名）：
+
+```sh
+curl -i https://auth.example.com/v1/desktop/auth/authorize
+# HTTP 403, {"error":"enrollment_locked"}
+```
+
+完整操作、升级和故障排查见[中文部署指南](docs/deployment.zh-CN.md#龟壳模式)。不要直接暴露官方 Relay。
 
 ## 架构
 
