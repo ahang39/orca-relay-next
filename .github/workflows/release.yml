@@ -102,9 +102,32 @@ jobs:
           set -euo pipefail
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           revision="${UPSTREAM_TAG}-${GITHUB_SHA:0:12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
+          upstream_ver="${UPSTREAM_TAG#orca-}"
           python3 scripts/package.py orca-relay-next-docker.zip --prefix "$prefix" --tag "$revision"
-          latest=false
-          if [[ "$GITHUB_REF" == refs/heads/main ]]; then latest=true; fi
-          gh release create "$revision" orca-relay-next-docker.zip \
-            --target "$GITHUB_SHA" --title "$revision" --latest="$latest" \
-            --notes "Download the Docker deployment bundle, extract it, run python3 init.py, edit .env and run docker compose up -d --wait. All three images are pinned to $revision. See README for desktop configuration and enrollment lock."
+          if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            release_tag="${GITHUB_REF_NAME}"
+            release_title="${GITHUB_REF_NAME} (Orca ${upstream_ver})"
+            latest=true
+          else
+            release_tag="${UPSTREAM_TAG}"
+            release_title="${upstream_ver}"
+            latest=true
+          fi
+          notes="## Quick start
+
+          1. Download and extract \`orca-relay-next-docker.zip\`.
+          2. Run \`python3 init.py\`, edit \`.env\`, and start with \`docker compose up -d --wait\`.
+
+          ## Build details
+
+          - **Upstream Orca**: \`${upstream_ver}\`
+          - **Pinned GHCR image tag**: \`${revision}\` (all three images: \`auth\`, \`relay\`, \`guard\`)
+          - See README for desktop configuration and enrollment lock."
+          notes="$(printf '%s\n' "$notes" | sed 's/^          //')"
+          if gh release view "$release_tag" >/dev/null 2>&1; then
+            gh release upload "$release_tag" orca-relay-next-docker.zip --clobber
+            gh release edit "$release_tag" --title "$release_title" --latest="$latest" --notes "$notes"
+          else
+            gh release create "$release_tag" orca-relay-next-docker.zip \
+              --target "$GITHUB_SHA" --title "$release_title" --latest="$latest" --notes "$notes"
+          fi
