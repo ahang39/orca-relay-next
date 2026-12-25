@@ -13,12 +13,63 @@ concurrency:
   group: relay-${{ github.ref }}
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 jobs:
-  verify:
+  resolve:
     runs-on: ubuntu-latest
-    timeout-minutes: 45
+    timeout-minutes: 5
     outputs:
       lock: ${{ steps.upstream.outputs.lock }}
       tag: ${{ steps.upstream.outputs.tag }}
+      build: ${{ steps.gate.outputs.build }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Resolve latest official stable release
+        id: upstream
+        env:
+          GITHUB_TOKEN: ${{ github.token }}
+        run: |
+          python3 relay/fetch.py --latest
+          echo "lock=$(cat relay/upstream.json)" >> "$GITHUB_OUTPUT"
+          echo "tag=$(python3 -c 'import json; print("orca-"+json.load(open("relay/upstream.json"))["tag"])')" >> "$GITHUB_OUTPUT"
+      - name: Check whether the resolved source is already published
+        id: gate
+        env:
+          GH_TOKEN: ${{ github.token }}
+          UPSTREAM_TAG: ${{ steps.upstream.outputs.tag }}
+        run: |
+          set -euo pipefail
+          build=true
+          if [[ "$GITHUB_EVENT_NAME" == schedule ]]; then
+            upstream_sha="$(jq -r .commit relay/upstream.json)"
+            release="$RUNNER_TEMP/relay-release.json"
+            status="$(curl --silent --show-error --retry 3 --max-time 30 \
+              --header "Authorization: Bearer $GH_TOKEN" \
+              --header "Accept: application/vnd.github+json" \
+              --output "$release" --write-out '%{http_code}' \
+              "$GITHUB_API_URL/repos/$GITHUB_REPOSITORY/releases/tags/$UPSTREAM_TAG")"
+            case "$status" in
+              200)
+                if jq -e --arg source "- **Source revision**: \`$GITHUB_SHA\`" \
+                  --arg upstream "- **Upstream revision**: \`$upstream_sha\`" '
+                    .draft == false and .prerelease == false
+                    and ((.body // "" | split("\n")) | index($source) != null and index($upstream) != null)
+                    and any(.assets[]; .name == "orca-relay-next-docker.zip" and .state == "uploaded" and .size > 0)
+                  ' "$release" >/dev/null; then
+                  build=false
+                fi
+                ;;
+              404) ;; # No completed release for this version yet.
+              *) echo "::error::Release lookup returned HTTP $status"; exit 1 ;;
+            esac
+          fi
+          echo "build=$build" >> "$GITHUB_OUTPUT"
+          echo "Upstream $UPSTREAM_TAG: build=$build" >> "$GITHUB_STEP_SUMMARY"
+  verify:
+    needs: resolve
+    if: needs.resolve.outputs.build == 'true'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -31,14 +82,10 @@ jobs:
         with:
           go-version: 1.27.4
           cache-dependency-path: guard/go.sum
-      - name: Resolve latest official stable release
-        id: upstream
+      - name: Restore resolved upstream lock
         env:
-          GITHUB_TOKEN: ${{ github.token }}
-        run: |
-          python3 relay/fetch.py --latest
-          echo "lock=$(cat relay/upstream.json)" >> "$GITHUB_OUTPUT"
-          echo "tag=$(python3 -c 'import json; print("orca-"+json.load(open("relay/upstream.json"))["tag"])')" >> "$GITHUB_OUTPUT"
+          UPSTREAM_LOCK: ${{ needs.resolve.outputs.lock }}
+        run: printf '%s\n' "$UPSTREAM_LOCK" > relay/upstream.json
       - name: Unit tests
         run: |
           node --test auth/auth.test.mjs
@@ -52,7 +99,7 @@ jobs:
           python3 tests/test_integration.py
   publish:
     if: github.event_name != 'pull_request' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
-    needs: verify
+    needs: [resolve, verify]
     runs-on: ubuntu-latest
     timeout-minutes: 90
     permissions:
@@ -75,8 +122,8 @@ jobs:
       - name: Publish matching multi-arch images
         env:
           GITHUB_TOKEN: ${{ github.token }}
-          UPSTREAM_LOCK: ${{ needs.verify.outputs.lock }}
-          UPSTREAM_TAG: ${{ needs.verify.outputs.tag }}
+          UPSTREAM_LOCK: ${{ needs.resolve.outputs.lock }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
           SOURCE: ${{ github.server_url }}/${{ github.repository }}
         run: |
           set -euo pipefail
@@ -97,12 +144,14 @@ jobs:
       - name: Publish Docker deployment bundle
         env:
           GH_TOKEN: ${{ github.token }}
-          UPSTREAM_TAG: ${{ needs.verify.outputs.tag }}
+          UPSTREAM_TAG: ${{ needs.resolve.outputs.tag }}
+          UPSTREAM_LOCK: ${{ needs.resolve.outputs.lock }}
         run: |
           set -euo pipefail
           prefix="ghcr.io/${GITHUB_REPOSITORY,,}"
           revision="${UPSTREAM_TAG}-${GITHUB_SHA:0:12}-r${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT}"
           upstream_ver="${UPSTREAM_TAG#orca-}"
+          upstream_sha="$(jq -r .commit <<< "$UPSTREAM_LOCK")"
           python3 scripts/package.py orca-relay-next-docker.zip --prefix "$prefix" --tag "$revision"
           if [[ "$GITHUB_REF" == refs/tags/v* ]]; then
             release_tag="${GITHUB_REF_NAME}"
@@ -121,6 +170,8 @@ jobs:
           ## Build details
 
           - **Upstream Orca**: \`${upstream_ver}\`
+          - **Source revision**: \`$GITHUB_SHA\`
+          - **Upstream revision**: \`$upstream_sha\`
           - **Pinned GHCR image tag**: \`${revision}\` (all three images: \`auth\`, \`relay\`, \`guard\`)
           - See README for desktop configuration and enrollment lock."
           notes="$(printf '%s\n' "$notes" | sed 's/^          //')"

@@ -5,7 +5,10 @@ import hashlib
 import json
 import os
 from pathlib import Path
+import random
 import re
+import time
+import urllib.error
 import urllib.request
 
 API = 'https://api.github.com/repos/stablyai/orca/'
@@ -16,8 +19,18 @@ def download(url):
     headers = {'User-Agent': 'orca-relay-next'}
     if url.startswith(API) and os.environ.get('GITHUB_TOKEN'):
         headers['Authorization'] = 'Bearer ' + os.environ['GITHUB_TOKEN']
-    with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
-        return response.read()
+    for attempt in range(4):
+        try:
+            with urllib.request.urlopen(urllib.request.Request(url, headers=headers), timeout=30) as response:
+                return response.read()
+        except urllib.error.HTTPError as error:
+            if error.code not in (429, 500, 502, 503, 504) or attempt == 3:
+                raise
+        except (urllib.error.URLError, TimeoutError, ConnectionError):
+            if attempt == 3:
+                raise
+        # Jitter avoids retrying concurrent upstream blob requests in lockstep.
+        time.sleep(2 ** attempt + random.random())
 
 
 def api(path):
